@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  # Ollama LLM Service
+  ollama:
+    image: ollama/ollama:latest
+    container_name: triage-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Email Triage Backend (Poller + Processor)
+  triage-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: triage-backend
+    depends_on:
+      ollama:
+        condition: service_healthy
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    command: python -m src.services.orchestrator
+    restart: unless-stopped
+
+  # Streamlit UI
+  triage-ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: triage-ui
+    depends_on:
+      - triage-backend
+    env_file:
+      - .env
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    command: streamlit run src/ui/app.py --server.port=8501 --server.address=0.0.0.0
+    restart: unless-stopped
+
+volumes:
+  ollama-data:
+    driver: local
